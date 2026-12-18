@@ -1,7 +1,7 @@
-name: Build LarpTube
+name: Build iOS Feed
 on:
   schedule:
-    - cron: "0 */6 * * *"
+    - cron: "0 */12 * * *"
   workflow_dispatch:
 permissions:
   contents: read
@@ -12,9 +12,36 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch PeerTube feed
-        run: python3 -c 'import urllib.request,json,pathlib;d=json.loads(urllib.request.urlopen("https://peertube.tv/api/v1/videos?count=24&sort=-trending").read());v=[{"id":x.get("uuid",""),"title":x.get("name",""),"category":"0","thumb":"https://peertube.tv"+x.get("thumbnailPath",""),"channel":(x.get("account") or {}).get("displayName",""),"published":(x.get("publishedAt") or "")[:10],"embed":x.get("embedUrl","")} for x in d.get("data",[]) if x.get("thumbnailPath")];pathlib.Path("videos.json").write_text(json.dumps(v))'
-      - uses: actions/upload-pages-artifact@v3
+      - name: Extract iOS-compatible videos.json
+        env:
+          YT_API_KEY: ${{ secrets.YT_API_KEY }}
+        run: python3 -c 'import json,os,pathlib,urllib.request,urllib.parse;out=[];seen=set()
+for b in ["https://peertube.tv","https://tilvids.com"]:
+  try:
+    d=json.loads(urllib.request.urlopen(f"{b}/api/v1/videos?count=20&sort=-trending",timeout=10).read())
+    for x in d.get("data",[]):
+      uid=x.get("uuid") or ""
+      if not uid or uid in seen: continue
+      det=json.loads(urllib.request.urlopen(f"{b}/api/v1/videos/{uid}",timeout=10).read())
+      mp4=[f.get("fileUrl") for f in det.get("files",[]) if (f.get("fileUrl") or "").lower().endswith(".mp4")]
+      hls=[p.get("playlistUrl") for p in det.get("streamingPlaylists",[]) if p.get("playlistUrl")]
+      stream=(mp4+hls)[0] if (mp4 or hls) else ""
+      th=x.get("thumbnailPath") or ""
+      if stream and th:
+        seen.add(uid);out.append({"id":uid,"title":x.get("name") or "Untitled","channel":((x.get("account") or {}).get("displayName")) or "PeerTube","category":str((x.get("category") or {}).get("id") or "0"),"thumb":th if th.startswith("http") else b+th,"stream":stream,"streams":mp4+hls,"embed":x.get("embedUrl") or f"{b}/videos/embed/{uid}","url":x.get("url") or f"{b}/w/{uid}"})
+  except Exception: pass
+k=os.environ.get("YT_API_KEY","").strip()
+if k:
+  try:
+    u="https://www.googleapis.com/youtube/v3/videos?"+urllib.parse.urlencode({"part":"snippet","chart":"mostPopular","maxResults":"15","key":k})
+    yd=json.loads(urllib.request.urlopen(u,timeout=10).read())
+    for it in yd.get("items",[]):
+      vid=it.get("id") or "";sn=it.get("snippet") or {}
+      if vid and vid not in seen:
+        seen.add(vid);out.append({"id":vid,"title":sn.get("title") or "Untitled","channel":sn.get("channelTitle") or "YouTube","category":sn.get("categoryId") or "0","thumb":f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg","stream":"","streams":[],"embed":f"https://www.youtube-nocookie.com/embed/{vid}","url":f"https://www.youtube.com/watch?v={vid}"})
+  except Exception: pass
+pathlib.Path("videos.json").write_text(json.dumps(out))'
+      - uses: actions/upload-pages-artifact@v4
         with:
           path: .
   deploy:
