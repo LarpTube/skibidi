@@ -1,2 +1,26 @@
-- name: Fetch PeerTube videos
-  run: python3 -c 'import urllib.request,json,pathlib;url="https://peertube2.cpy.re/api/v1/videos?count=24&sort=-trending";d=json.loads(urllib.request.urlopen(url).read());vids=[{"id":x["uuid"],"title":x["name"],"category":"0","thumb":"https://peertube2.cpy.re"+x["thumbnailPath"],"channel":x["account"]["displayName"],"published":x["publishedAt"][:10],"stream":x.get("embedUrl","")} for x in d.get("data",[])];pathlib.Path("videos.json").write_text(json.dumps(vids))'
+name: Build LarpTube
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch PeerTube feed
+        run: python3 -c 'import urllib.request,json,pathlib;d=json.loads(urllib.request.urlopen("https://peertube.tv/api/v1/videos?count=24&sort=-trending").read());v=[{"id":x.get("uuid",""),"title":x.get("name",""),"category":"0","thumb":"https://peertube.tv"+x.get("thumbnailPath",""),"channel":(x.get("account") or {}).get("displayName",""),"published":(x.get("publishedAt") or "")[:10],"embed":x.get("embedUrl","")} for x in d.get("data",[]) if x.get("thumbnailPath")];pathlib.Path("videos.json").write_text(json.dumps(v))'
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/deploy-pages@v4
