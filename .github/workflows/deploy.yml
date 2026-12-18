@@ -1,49 +1,13 @@
-      - name: Fetch trending YouTube videos
-        env:
-          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
-          YOUTUBE_REGION: "US"   # change to IE for Ireland, GB for UK, etc.
-        run: |
-          python3 - <<'EOF'
-          import urllib.request, json, os
-
-          key    = os.environ["YOUTUBE_API_KEY"]
-          region = os.environ.get("YOUTUBE_REGION", "US")
-
-          # Category IDs we want trending sections for (0 = overall trending)
-          category_ids = ["0", "10", "20", "17", "23", "28"]
-          seen = set()
-          videos = []
-
-          for cat_id in category_ids:
-              url = (
-                  "https://www.googleapis.com/youtube/v3/videos"
-                  f"?key={key}"
-                  f"&regionCode={region}"
-                  f"&videoCategoryId={cat_id}"
-                  "&chart=mostPopular"
-                  "&part=snippet,contentDetails"
-                  "&maxResults=12"
-              )
-              with urllib.request.urlopen(url) as r:
-                  data = json.loads(r.read())
-
-              for item in data.get("items", []):
-                  vid_id = item["id"]
-                  if vid_id in seen:
-                      continue
-                  seen.add(vid_id)
-                  snip = item["snippet"]
-                  videos.append({
-                      "id":        vid_id,
-                      "title":     snip["title"],
-                      "category":  snip.get("categoryId", "0"),
-                      "thumb":     snip["thumbnails"]["high"]["url"],
-                      "channel":   snip["channelTitle"],
-                      "published": snip["publishedAt"][:10],
-                  })
-
-          with open("videos.json", "w") as f:
-              json.dump(videos, f)
-
-          print(f"Wrote {len(videos)} trending videos to videos.json")
-          EOF
+- name: Fetch trending YouTube videos
+  env:
+    YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+    YOUTUBE_REGION: "US"
+  run: python3 -c 'import urllib.request,urllib.parse,json,os,pathlib;k=os.environ["YOUTUBE_API_KEY"];reg=os.environ.get("YOUTUBE_REGION","US");cats=[None,"10","20","17","23","28"];seen=set();videos=[];base=pathlib.Path("api/youtube/watch/videos");base.mkdir(parents=True,exist_ok=True);(base.parent/"feed.json").parent.mkdir(parents=True,exist_ok=True)
+for c in cats:
+ u="https://www.googleapis.com/youtube/v3/videos?"+urllib.parse.urlencode({k:v for k,v in [("key",k),("regionCode",reg),("videoCategoryId",c),("chart","mostPopular"),("part","snippet,contentDetails"),("maxResults","12")] if v})
+ data=json.loads(urllib.request.urlopen(u).read())
+ for it in data.get("items",[]):
+  vid=it["id"]
+  if vid in seen:continue
+  seen.add(vid);sn=it["snippet"];th=sn.get("thumbnails",{});thumb=(th.get("high") or th.get("medium") or th.get("default") or {}).get("url","");row={"id":vid,"title":sn["title"],"category":sn.get("categoryId","0"),"thumb":thumb,"channel":sn["channelTitle"],"published":sn["publishedAt"][:10]};videos.append(row);p=base/vid;p.mkdir(parents=True,exist_ok=True);(p/"playback.json").write_text(json.dumps({"videoId":vid,"mode":"iframe","embedUrl":f"https://www.youtube-nocookie.com/embed/{vid}?enablejsapi=1"}))
+open("videos.json","w").write(json.dumps(videos));(base.parent/"feed.json").write_text(json.dumps({"items":videos}));print(f"Wrote {len(videos)} videos")'
