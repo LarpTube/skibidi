@@ -12,35 +12,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Extract iOS-compatible videos.json
-        env:
-          YT_API_KEY: ${{ secrets.YT_API_KEY }}
-        run: python3 -c 'import json,os,pathlib,urllib.request,urllib.parse;out=[];seen=set()
-for b in ["https://peertube.tv","https://tilvids.com"]:
-  try:
-    d=json.loads(urllib.request.urlopen(f"{b}/api/v1/videos?count=20&sort=-trending",timeout=10).read())
-    for x in d.get("data",[]):
-      uid=x.get("uuid") or ""
-      if not uid or uid in seen: continue
-      det=json.loads(urllib.request.urlopen(f"{b}/api/v1/videos/{uid}",timeout=10).read())
-      mp4=[f.get("fileUrl") for f in det.get("files",[]) if (f.get("fileUrl") or "").lower().endswith(".mp4")]
-      hls=[p.get("playlistUrl") for p in det.get("streamingPlaylists",[]) if p.get("playlistUrl")]
-      stream=(mp4+hls)[0] if (mp4 or hls) else ""
-      th=x.get("thumbnailPath") or ""
-      if stream and th:
-        seen.add(uid);out.append({"id":uid,"title":x.get("name") or "Untitled","channel":((x.get("account") or {}).get("displayName")) or "PeerTube","category":str((x.get("category") or {}).get("id") or "0"),"thumb":th if th.startswith("http") else b+th,"stream":stream,"streams":mp4+hls,"embed":x.get("embedUrl") or f"{b}/videos/embed/{uid}","url":x.get("url") or f"{b}/w/{uid}"})
-  except Exception: pass
-k=os.environ.get("YT_API_KEY","").strip()
-if k:
-  try:
-    u="https://www.googleapis.com/youtube/v3/videos?"+urllib.parse.urlencode({"part":"snippet","chart":"mostPopular","maxResults":"15","key":k})
-    yd=json.loads(urllib.request.urlopen(u,timeout=10).read())
-    for it in yd.get("items",[]):
-      vid=it.get("id") or "";sn=it.get("snippet") or {}
-      if vid and vid not in seen:
-        seen.add(vid);out.append({"id":vid,"title":sn.get("title") or "Untitled","channel":sn.get("channelTitle") or "YouTube","category":sn.get("categoryId") or "0","thumb":f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg","stream":"","streams":[],"embed":f"https://www.youtube-nocookie.com/embed/{vid}","url":f"https://www.youtube.com/watch?v={vid}"})
-  except Exception: pass
-pathlib.Path("videos.json").write_text(json.dumps(out))'
+      - name: Build videos.json
+        run: python3 -c 'import json,pathlib,urllib.request;out=[];seen=set();fallbacks=[("bbb","Big Buck Bunny","Blender","https://archive.org/services/img/BigBuckBunny_124","https://archive.org/download/BigBuckBunny_124/BigBuckBunny_512kb.mp4"),("ed","Elephants Dream","Blender","https://archive.org/services/img/ElephantsDream","https://archive.org/download/ElephantsDream/ed_1024_512kb.mp4"),("sintel","Sintel","Blender Foundation","https://archive.org/services/img/Sintel_2010","https://archive.org/download/Sintel_2010/sintel-1024-surround.mp4")];[out.append({"id":i,"title":t,"channel":c,"category":"0","thumb":th,"stream":s,"streams":[s],"embed":"","url":s}) for i,t,c,th,s in fallbacks];[out.append({"id":x["uuid"],"title":x.get("name") or "Untitled","channel":((x.get("account") or {}).get("displayName")) or "PeerTube","category":"0","thumb":(b+(x.get("thumbnailPath") or "")),"stream":f["fileUrl"],"streams":[f["fileUrl"]],"embed":"","url":x.get("url") or ""}) for b in ["https://peertube.tv","https://tilvids.com"] for x in (json.loads(urllib.request.urlopen(f"{b}/api/v1/videos?count=25&sort=-trending",timeout=10).read()).get("data") or []) if x.get("uuid") and x["uuid"] not in seen and not seen.add(x["uuid"]) for f in [next((m for m in (x.get("files") or []) if (m.get("fileUrl") or "").lower().endswith(".mp4")),None)] if f];pathlib.Path("videos.json").write_text(json.dumps(out))'
       - uses: actions/upload-pages-artifact@v4
         with:
           path: .
